@@ -71,14 +71,52 @@ def _insert(doctype: str, fields: dict) -> str | None:
 		return None
 
 
+def _ensure_role(name: str, made: list[str]) -> None:
+	if frappe.db.exists("Role", name):
+		return
+	role = frappe.get_doc({"doctype": "Role", "role_name": name, "desk_access": 1})
+	role.insert(ignore_permissions=True)
+	made.append(name)
+
+
+def _create_d27_users(made_roles: list[str]) -> list[str]:
+	"""The six virtual-core personas: same emails and the same role grants."""
+	from digit_enterprise.setup import D27_PERSONAS
+
+	password = _password()
+	created = []
+	for email, _key, first, _group, _en, _ar, grant in D27_PERSONAS:
+		for role in grant:
+			_ensure_role(role, made_roles)
+		if frappe.db.exists("User", email):
+			user = frappe.get_doc("User", email)
+			have = {row.role for row in user.roles}
+			for role in grant:
+				if role not in have:
+					user.append("roles", {"role": role})
+			user.save(ignore_permissions=True)
+			continue
+		user = frappe.get_doc({
+			"doctype": "User",
+			"email": email,
+			"first_name": first,
+			"send_welcome_email": 0,
+			"user_type": "System User",
+			"roles": [{"role": role} for role in grant],
+			"new_password": password,
+		})
+		user.flags.no_welcome_mail = True
+		user.insert(ignore_permissions=True)
+		created.append(email)
+	return created
+
+
 def after_install():
 	os.environ.setdefault("DIGIT_DEMO_PASSWORD", _password())
-	from digit_enterprise.setup import DEMO_USERS, create_demo_users, ensure_core_roles
+	from digit_enterprise.setup import ensure_core_roles
 
-	existed_users = {email for email, _first, _role in DEMO_USERS if frappe.db.exists("User", email)}
 	made_roles = list(ensure_core_roles() or [])
-	create_demo_users()
-	created_users = [email for email, _first, _role in DEMO_USERS if email not in existed_users and frappe.db.exists("User", email)]
+	created_users = _create_d27_users(made_roles)
 
 	company = _single_company()
 	company_created = False
@@ -134,12 +172,12 @@ def _store_quick_login(users: list[str], company: str | None) -> None:
 	if not company:
 		return
 	from digit_enterprise.api.quick_login import store_credential
-	from digit_enterprise.setup import DEMO_USERS
+	from digit_enterprise.setup import D27_PERSONAS
 
-	by_email = {email: name for email, name, _role in DEMO_USERS}
+	by_email = {email: key for email, key, *_rest in D27_PERSONAS}
 	for email in users:
-		key = by_email.get(email, "").lower()
-		if not key or key == "admin":
+		key = by_email.get(email, "")
+		if not key:
 			continue
 		try:
 			store_credential(key, _password())

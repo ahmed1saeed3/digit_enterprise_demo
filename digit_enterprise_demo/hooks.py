@@ -4,7 +4,7 @@ app_publisher = "Digit"
 app_description = "Demo users and sample records for DIGIT Enterprise. Screens stay in digit_enterprise."
 app_email = "dev@example.com"
 app_license = "mit"
-app_version = "1.0.6"
+app_version = "1.0.7"
 
 required_apps = ["frappe", "erpnext", "digit_enterprise"]
 
